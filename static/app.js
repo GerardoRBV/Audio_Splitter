@@ -48,6 +48,8 @@ const els = {
   zoomInBtn: document.getElementById("zoom-in-btn"),
   tracksCount: document.getElementById("tracks-count"),
   albumInput: document.getElementById("album-input"),
+  outputDirInput: document.getElementById("output-dir-input"),
+  chooseFolderBtn: document.getElementById("choose-folder-btn"),
   resetRegionsBtn: document.getElementById("reset-regions-btn"),
   exportBtn: document.getElementById("export-btn"),
   tracksTbody: document.getElementById("tracks-tbody"),
@@ -665,6 +667,35 @@ async function handleApplyTimestamps(e) {
   }
 }
 
+async function handleChooseFolder() {
+  clearAlert();
+  els.chooseFolderBtn.disabled = true;
+  els.chooseFolderBtn.textContent = "Abriendo…";
+
+  try {
+    const res = await fetch("/api/choose-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        initial_dir: els.outputDirInput.value.trim(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "No se pudo seleccionar la carpeta.");
+    }
+    if (data.folder) {
+      els.outputDirInput.value = data.folder;
+      localStorage.setItem("mp3splitter.outputDir", data.folder);
+    }
+  } catch (err) {
+    showAlert(err.message);
+  } finally {
+    els.chooseFolderBtn.disabled = false;
+    els.chooseFolderBtn.textContent = "📁 Elegir…";
+  }
+}
+
 async function handleExport() {
   if (!state.filename || state.tracks.length === 0) return;
   clearAlert();
@@ -673,9 +704,17 @@ async function handleExport() {
   els.exportBtn.textContent = "Exportando…";
 
   try {
+    const outputDir = els.outputDirInput.value.trim();
+    if (outputDir) {
+      localStorage.setItem("mp3splitter.outputDir", outputDir);
+    } else {
+      localStorage.removeItem("mp3splitter.outputDir");
+    }
+
     const payload = {
       filename: state.filename,
       album: els.albumInput.value.trim(),
+      output_dir: outputDir,
       tracks: state.tracks.map((t) => ({
         start: t.start,
         end: t.end,
@@ -692,7 +731,22 @@ async function handleExport() {
     if (!res.ok) {
       throw new Error(data.detail || "Error al exportar pistas.");
     }
-    els.exportStatus.textContent = `Exportación completada: ${data.count} pistas guardadas en ${data.output_dir}`;
+
+    els.exportStatus.innerHTML = "";
+    const summary = document.createElement("div");
+    summary.textContent = `Exportación completada: ${data.count} pista(s) guardada(s) en ${data.output_dir}`;
+    els.exportStatus.appendChild(summary);
+
+    if (Array.isArray(data.exported) && data.exported.length > 0) {
+      const list = document.createElement("ul");
+      list.className = "export-list";
+      data.exported.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item.filename;
+        list.appendChild(li);
+      });
+      els.exportStatus.appendChild(list);
+    }
     els.exportStatus.classList.remove("hidden");
   } catch (err) {
     showAlert(err.message);
@@ -779,6 +833,15 @@ els.seekFwdBtn.addEventListener("click", () => {
 
 els.splitPlayheadBtn.addEventListener("click", splitAtPlayhead);
 els.silenceDetectBtn.addEventListener("click", handleSilenceDetect);
+els.chooseFolderBtn.addEventListener("click", handleChooseFolder);
+els.outputDirInput.addEventListener("change", () => {
+  const val = els.outputDirInput.value.trim();
+  if (val) {
+    localStorage.setItem("mp3splitter.outputDir", val);
+  } else {
+    localStorage.removeItem("mp3splitter.outputDir");
+  }
+});
 els.exportBtn.addEventListener("click", handleExport);
 
 els.resetRegionsBtn.addEventListener("click", () => {
@@ -804,6 +867,12 @@ els.openTimestampsBtn.addEventListener("click", () => {
 els.closeModalBtn.addEventListener("click", () => els.timestampModal.close());
 els.cancelModalBtn.addEventListener("click", () => els.timestampModal.close());
 els.timestampForm.addEventListener("submit", handleApplyTimestamps);
+
+// Restore preferred export folder if previously chosen
+const savedOutputDir = localStorage.getItem("mp3splitter.outputDir");
+if (savedOutputDir) {
+  els.outputDirInput.value = savedOutputDir;
+}
 
 // Boot
 checkHealth();

@@ -142,6 +142,32 @@ def detect_silences(
     return silences
 
 
+def build_track_filename(
+    idx: int,
+    total: int,
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+) -> str:
+    """Build a clean MP3 filename from Artist, Title, and Album metadata."""
+    clean_artist = artist.strip()
+    clean_title = title.strip() or f"Track {idx:02d}"
+    clean_album = album.strip()
+
+    parts: list[str] = []
+    if clean_artist:
+        parts.append(clean_artist)
+    parts.append(clean_title)
+    if clean_album:
+        existing_lower = " ".join(parts).lower()
+        if clean_album.lower() not in existing_lower:
+            parts.append(clean_album)
+
+    joined = " - ".join(parts)
+    base_name = f"{idx:02d} - {joined}" if total > 1 else joined
+    return f"{sanitize_filename(base_name, fallback=f'track_{idx:02d}')}.mp3"
+
+
 def export_tracks(
     source_path: Path,
     output_dir: Path,
@@ -172,8 +198,13 @@ def export_tracks(
         title = str(track.get("title", "") or "").strip() or f"Track {idx:02d}"
         track_album = str(track.get("album", "") or album or "").strip()
 
-        base_name = f"{idx:02d} - {artist} - {title}" if artist else f"{idx:02d} - {title}"
-        safe_filename = f"{sanitize_filename(base_name, fallback=f'track_{idx:02d}')}.mp3"
+        safe_filename = build_track_filename(
+            idx=idx,
+            total=total,
+            artist=artist,
+            title=title,
+            album=track_album,
+        )
         out_path = output_dir / safe_filename
 
         cmd = [

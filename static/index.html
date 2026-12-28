@@ -164,6 +164,18 @@
             <label for="album-input" class="field-label inline-label">Álbum ID3</label>
             <input id="album-input" type="text" placeholder="Nombre del mix o álbum" />
           </div>
+          <div class="folder-field">
+            <label for="output-dir-input" class="field-label inline-label">Carpeta</label>
+            <input
+              id="output-dir-input"
+              type="text"
+              placeholder="Por defecto: exports/&lt;Álbum&gt;"
+              aria-label="Carpeta de salida para archivos exportados"
+            />
+            <button id="choose-folder-btn" type="button" class="btn btn-secondary">
+              📁 Elegir…
+            </button>
+          </div>
           <button id="reset-regions-btn" type="button" class="btn btn-ghost" disabled>
             Reiniciar cortes
           </button>

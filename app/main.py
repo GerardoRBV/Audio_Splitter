@@ -75,7 +75,12 @@ class TrackItem(BaseModel):
 class ExportRequest(BaseModel):
     filename: str = Field(..., min_length=1)
     album: str = ""
+    output_dir: str = ""
     tracks: list[TrackItem] = Field(..., min_length=1)
+
+
+class ChooseFolderRequest(BaseModel):
+    initial_dir: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -324,11 +329,62 @@ async def silence_detect_endpoint(payload: SilenceDetectRequest) -> dict[str, An
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _open_native_folder_dialog(initial_dir: str = "") -> str:
+    """Open native OS folder picker dialog and return selected path (or empty string)."""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.attributes("-topmost", True)
+    except Exception:
+        pass
+
+    start_dir = initial_dir.strip() if initial_dir else str(EXPORTS_DIR)
+    if not Path(start_dir).exists():
+        start_dir = str(EXPORTS_DIR)
+
+    try:
+        selected = filedialog.askdirectory(
+            parent=root,
+            title="Selecciona la carpeta de exportación",
+            initialdir=start_dir,
+            mustexist=False,
+        )
+        return str(Path(selected)) if selected else ""
+    finally:
+        root.destroy()
+
+
+@app.post("/api/choose-folder")
+async def choose_folder_endpoint(payload: ChooseFolderRequest | None = None) -> dict[str, Any]:
+    initial = payload.initial_dir if payload else ""
+    try:
+        folder = await asyncio.to_thread(_open_native_folder_dialog, initial)
+        return {"folder": folder}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"No se pudo abrir el selector de carpetas: {exc}",
+        ) from exc
+
+
 @app.post("/api/export")
 async def export_audio_endpoint(payload: ExportRequest) -> dict[str, Any]:
     file_path = _resolve_workspace_file(payload.filename)
-    export_folder_name = sanitize_filename(file_path.stem, fallback="export")
-    output_dir = EXPORTS_DIR / export_folder_name
+    custom_dir = payload.output_dir.strip()
+    if custom_dir:
+        try:
+            output_dir = Path(custom_dir).expanduser().resolve()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Carpeta de salida inválida: {custom_dir}"
+            ) from exc
+    else:
+        folder_label = payload.album.strip() or file_path.stem
+        export_folder_name = sanitize_filename(folder_label, fallback="export")
+        output_dir = EXPORTS_DIR / export_folder_name
 
     tracks_dicts = [t.model_dump() for t in payload.tracks]
     try:
@@ -344,5 +400,5 @@ async def export_audio_endpoint(payload: ExportRequest) -> dict[str, Any]:
             "count": len(exported),
             "exported": exported,
         }
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

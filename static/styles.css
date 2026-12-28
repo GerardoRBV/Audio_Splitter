@@ -433,14 +433,26 @@ kbd {
   gap: 0.65rem;
 }
 
-.album-field {
+.album-field,
+.folder-field {
   display: flex;
   align-items: center;
   gap: 0.45rem;
 }
 
 .album-field input {
-  width: 210px;
+  width: 200px;
+}
+
+.folder-field input {
+  width: 240px;
+}
+
+.export-list {
+  margin: 0.45rem 0 0;
+  padding-left: 1.2rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
 }
 
 .table-container {
