@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,12 @@ import yt_dlp
 
 from app.audio_processor import check_ffmpeg_available, sanitize_filename
 from app.timestamp_parser import parse_timestamps, split_artist_title
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text).strip()
 
 
 def extract_tracks_from_info(
@@ -58,7 +65,10 @@ def extract_tracks_from_info(
 
 
 def download_audio(url: str, workspace_dir: Path) -> dict[str, Any]:
-    """Download audio from a URL as MP3 into workspace_dir and extract track markers."""
+    """Download audio from a URL as MP3 into workspace_dir and extract track markers.
+
+    Uses single-pass download with automatic format/cache fallback on transient HTTP 403.
+    """
     url = url.strip()
     if not url:
         raise ValueError("La URL no puede estar vacía.")
@@ -71,31 +81,17 @@ def download_audio(url: str, workspace_dir: Path) -> dict[str, Any]:
         )
 
     workspace_dir.mkdir(parents=True, exist_ok=True)
+    temp_template = str(workspace_dir / ".ytdl_%(id)s.%(ext)s")
 
-    # First extract metadata cleanly to build a safe deterministic filename
-    probe_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-    }
-    with yt_dlp.YoutubeDL(probe_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
-        if not info:
-            raise RuntimeError("No se pudo obtener información del enlace proporcionado.")
-
-    raw_title = str(info.get("title") or info.get("id") or "audio")
-    video_id = str(info.get("id") or "")
-    safe_stem = sanitize_filename(raw_title, fallback=video_id or "audio")
-    out_template = str(workspace_dir / f"{safe_stem}.%(ext)s")
-    target_mp3 = workspace_dir / f"{safe_stem}.mp3"
-
-    dl_opts: dict[str, Any] = {
-        "format": "bestaudio/best",
-        "outtmpl": out_template,
+    base_opts: dict[str, Any] = {
+        "outtmpl": temp_template,
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "no_color": True,
         "overwrites": True,
+        "retries": 5,
+        "fragment_retries": 5,
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -105,19 +101,57 @@ def download_audio(url: str, workspace_dir: Path) -> dict[str, Any]:
         ],
     }
 
-    with yt_dlp.YoutubeDL(dl_opts) as ydl:
-        downloaded_info = ydl.extract_info(url, download=True) or info
+    strategies: list[dict[str, Any]] = [
+        {"format": "bestaudio/best"},
+        {"format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best", "cachedir": False},
+        {"format": "18/bestaudio/best", "cachedir": False},
+    ]
 
-    if not target_mp3.exists():
-        # Fallback if yt-dlp produced a slightly different sanitized filename
+    downloaded_info: dict[str, Any] | None = None
+    last_error: Exception | None = None
+
+    for strategy in strategies:
+        opts = {**base_opts, **strategy}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                downloaded_info = ydl.extract_info(url, download=True)
+            if downloaded_info:
+                break
+        except Exception as exc:
+            last_error = exc
+            # Clean up any partial temp files before retrying
+            for part_file in workspace_dir.glob(".ytdl_*.part"):
+                try:
+                    part_file.unlink()
+                except OSError:
+                    pass
+            msg = str(exc)
+            if "403" not in msg and "Forbidden" not in msg and "format is not available" not in msg:
+                break
+
+    if not downloaded_info:
+        clean_err = _strip_ansi(str(last_error)) if last_error else "Error desconocido de yt-dlp."
+        raise RuntimeError(clean_err)
+
+    video_id = str(downloaded_info.get("id") or "audio")
+    raw_title = str(downloaded_info.get("title") or video_id)
+    safe_stem = sanitize_filename(raw_title, fallback=video_id)
+    temp_mp3 = workspace_dir / f".ytdl_{video_id}.mp3"
+    target_mp3 = workspace_dir / f"{safe_stem}.mp3"
+
+    if not temp_mp3.exists():
         candidates = sorted(
-            workspace_dir.glob(f"{safe_stem}*.mp3"),
+            workspace_dir.glob(".ytdl_*.mp3"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
         if not candidates:
             raise RuntimeError("La descarga finalizó pero no se encontró el archivo MP3 resultante.")
-        target_mp3 = candidates[0]
+        temp_mp3 = candidates[0]
+
+    if target_mp3.exists():
+        target_mp3.unlink()
+    temp_mp3.rename(target_mp3)
 
     duration = (
         float(downloaded_info["duration"])
@@ -136,7 +170,6 @@ def download_audio(url: str, workspace_dir: Path) -> dict[str, Any]:
         "tracks": tracks,
     }
 
-    # Persist lightweight sidecar metadata so workspace reloads remember extracted tracks
     meta_path = workspace_dir / f"{target_mp3.stem}.meta.json"
     meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
 
