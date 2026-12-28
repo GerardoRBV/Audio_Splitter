@@ -17,6 +17,7 @@ from app.audio_processor import (
     check_ffmpeg_available,
     detect_silences,
     export_tracks,
+    generate_waveform_peaks,
     get_audio_duration,
     sanitize_filename,
 )
@@ -285,6 +286,21 @@ async def stream_audio(filename: str, request: Request) -> StreamingResponse:
         media_type="audio/mpeg",
         headers=headers,
     )
+
+
+@app.get("/api/peaks/{filename}")
+async def get_audio_peaks(filename: str) -> dict[str, Any]:
+    """Return server-computed waveform peaks so long MP3s never exceed WebAudio RAM."""
+    file_path = _resolve_workspace_file(filename)
+    try:
+        result = await asyncio.to_thread(generate_waveform_peaks, file_path)
+        return {
+            "filename": filename,
+            "duration": result["duration"],
+            "peaks": result["peaks"],
+        }
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/parse-timestamps")

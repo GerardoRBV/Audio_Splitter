@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import array
+import json
+import math
 import re
 import shutil
 import subprocess
@@ -228,3 +231,114 @@ def export_tracks(
         )
 
     return exported
+
+
+def generate_waveform_peaks(
+    file_path: Path,
+    num_peaks: int = 2400,
+    sample_rate: int = 2000,
+) -> dict[str, Any]:
+    """Compute normalized waveform peaks using FFmpeg without loading full audio in browser RAM.
+
+    Caches result in `<stem>.peaks.json` keyed by file size and mtime.
+    """
+    if not file_path.exists():
+        raise FileNotFoundError(f"Audio file not found: {file_path}")
+
+    stat = file_path.stat()
+    cache_path = file_path.with_suffix(".peaks.json")
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (
+                cached.get("size") == stat.st_size
+                and cached.get("mtime") == stat.st_mtime
+                and isinstance(cached.get("peaks"), list)
+                and cached.get("duration")
+            ):
+                return {
+                    "duration": float(cached["duration"]),
+                    "peaks": cached["peaks"],
+                }
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass
+
+    ffmpeg = _require_binary("ffmpeg")
+    duration = get_audio_duration(file_path)
+    total_samples = max(1, int(math.ceil(duration * sample_rate)))
+    bucket_count = max(100, min(num_peaks, total_samples))
+    samples_per_bucket = total_samples / bucket_count
+
+    cmd = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(file_path),
+        "-ac",
+        "1",
+        "-ar",
+        str(sample_rate),
+        "-f",
+        "s16le",
+        "-",
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+
+    buckets = [0] * bucket_count
+    sample_idx = 0
+    leftover = b""
+
+    try:
+        while True:
+            chunk = proc.stdout.read(65536)
+            if not chunk:
+                break
+            data = leftover + chunk
+            even_len = len(data) - (len(data) % 2)
+            leftover = data[even_len:]
+            if even_len == 0:
+                continue
+
+            samples = array.array("h")
+            samples.frombytes(data[:even_len])
+            for val in samples:
+                b_idx = int(sample_idx / samples_per_bucket)
+                if b_idx >= bucket_count:
+                    b_idx = bucket_count - 1
+                amp = -val if val < 0 else val
+                if amp > buckets[b_idx]:
+                    buckets[b_idx] = amp
+                sample_idx += 1
+    finally:
+        proc.stdout.close()
+        err_out = proc.stderr.read().decode("utf-8", errors="replace").strip()
+        proc.stderr.close()
+        ret = proc.wait()
+
+    if ret != 0 and sample_idx == 0:
+        raise RuntimeError(f"ffmpeg peak extraction failed: {err_out or 'unknown error'}")
+
+    max_amp = max(buckets) or 1
+    peaks = [round(v / max_amp, 3) for v in buckets]
+
+    payload = {
+        "size": stat.st_size,
+        "mtime": stat.st_mtime,
+        "duration": round(duration, 3),
+        "peaks": peaks,
+    }
+    try:
+        cache_path.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        pass
+
+    return {"duration": payload["duration"], "peaks": peaks}
+

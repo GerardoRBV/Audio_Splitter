@@ -18,7 +18,7 @@ const state = {
   duration: 0,
   tracks: [], // [{ id, start, end, artist, title }]
   workspaceFiles: [],
-  zoom: 20,
+  zoom: 0,
   isReady: false,
   ffmpegReady: false,
 };
@@ -61,6 +61,7 @@ const els = {
 
 let wavesurfer = null;
 let regionsPlugin = null;
+let audioElement = null;
 let trackSeq = 1;
 
 // ---------------------------------------------------------------------------
@@ -115,9 +116,16 @@ function setControlsEnabled(enabled) {
 // Wavesurfer v7 Initialization
 // ---------------------------------------------------------------------------
 
-function initWaveSurfer() {
+function initWaveSurfer(options = {}) {
   if (wavesurfer) {
     wavesurfer.destroy();
+    wavesurfer = null;
+  }
+  if (audioElement) {
+    audioElement.pause();
+    audioElement.removeAttribute("src");
+    audioElement.load();
+    audioElement = null;
   }
 
   regionsPlugin = RegionsPlugin.create();
@@ -130,7 +138,7 @@ function initWaveSurfer() {
     },
   });
 
-  wavesurfer = WaveSurfer.create({
+  const wsConfig = {
     container: "#waveform",
     waveColor: "#334155",
     progressColor: "#38bdf8",
@@ -143,38 +151,57 @@ function initWaveSurfer() {
     normalize: true,
     minPxPerSec: state.zoom,
     plugins: [regionsPlugin, timelinePlugin],
-  });
+  };
 
-  wavesurfer.on("ready", (duration) => {
-    state.duration = duration;
+  if (options.media) {
+    audioElement = options.media;
+    wsConfig.media = options.media;
+  }
+  if (options.peaks) {
+    wsConfig.peaks = options.peaks;
+  }
+  if (options.duration) {
+    wsConfig.duration = options.duration;
+  }
+
+  wavesurfer = WaveSurfer.create(wsConfig);
+
+  let readyHandled = false;
+  const onReady = (duration) => {
+    if (readyHandled) return;
+    const resolvedDuration = Number(duration) || Number(options.duration) || 0;
+    if (resolvedDuration <= 0) return;
+    readyHandled = true;
+    state.duration = resolvedDuration;
     state.isReady = true;
-    els.totalDuration.textContent = formatTime(duration);
-    els.currentTime.textContent = formatTime(0);
+    els.totalDuration.textContent = formatTime(resolvedDuration);
+    els.currentTime.textContent = formatTime(wavesurfer?.getCurrentTime?.() || 0);
     setControlsEnabled(true);
 
     if (state.tracks.length === 0) {
       setTracks([
         {
           start: 0,
-          end: duration,
+          end: resolvedDuration,
           artist: "",
           title: state.title || "Track 01",
         },
       ]);
     } else {
-      // Clamp any track end that was null or exceeded actual duration
       const normalized = state.tracks.map((t, idx, arr) => ({
         ...t,
         end:
-          t.end != null && t.end <= duration
+          t.end != null && t.end <= resolvedDuration
             ? t.end
             : idx < arr.length - 1
             ? arr[idx + 1].start
-            : duration,
+            : resolvedDuration,
       }));
       setTracks(normalized);
     }
-  });
+  };
+
+  wavesurfer.on("ready", onReady);
 
   wavesurfer.on("timeupdate", (currentTime) => {
     els.currentTime.textContent = formatTime(currentTime);
@@ -205,6 +232,12 @@ function initWaveSurfer() {
     e.stopPropagation();
     region.play();
   });
+
+  // When precomputed peaks + duration are provided with an HTML5 <audio> element,
+  // ensure controls unlock immediately even before full media buffering completes.
+  if (options.peaks && options.duration) {
+    onReady(options.duration);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -437,12 +470,14 @@ async function refreshWorkspace(selectFilename = null) {
   }
 }
 
-function loadAudioIntoEditor(fileMeta) {
+async function loadAudioIntoEditor(fileMeta) {
   clearAlert();
   els.exportStatus.classList.add("hidden");
   state.filename = fileMeta.filename;
   state.title = fileMeta.title || fileMeta.filename.replace(/\.mp3$/i, "");
   state.isReady = false;
+  state.zoom = 0;
+  els.zoomSlider.value = "0";
   state.tracks = (fileMeta.tracks || []).map((t) => ({
     id: makeTrackId(),
     start: t.start,
@@ -451,12 +486,34 @@ function loadAudioIntoEditor(fileMeta) {
     title: t.title || "",
   }));
 
-  els.activeFileLabel.textContent = fileMeta.filename;
+  els.activeFileLabel.textContent = `${fileMeta.filename} — generando forma de onda…`;
   els.albumInput.value = state.title;
+  els.playPauseBtn.textContent = "▶ Reproducir";
   setControlsEnabled(false);
 
-  initWaveSurfer();
-  wavesurfer.load(`/api/audio/${encodeURIComponent(fileMeta.filename)}`);
+  const audioUrl = `/api/audio/${encodeURIComponent(fileMeta.filename)}`;
+  const media = new Audio();
+  media.preload = "metadata";
+  media.src = audioUrl;
+
+  try {
+    const peaksRes = await fetch(`/api/peaks/${encodeURIComponent(fileMeta.filename)}`);
+    if (peaksRes.ok) {
+      const peaksData = await peaksRes.json();
+      els.activeFileLabel.textContent = fileMeta.filename;
+      initWaveSurfer({
+        media,
+        peaks: [peaksData.peaks],
+        duration: peaksData.duration,
+      });
+      return;
+    }
+  } catch {
+    // Fallback to direct media loading below
+  }
+
+  els.activeFileLabel.textContent = fileMeta.filename;
+  initWaveSurfer({ media });
 }
 
 async function handleDownload(e) {
@@ -650,7 +707,7 @@ async function handleExport() {
 // ---------------------------------------------------------------------------
 
 function applyZoom(newZoom) {
-  const clamped = Math.max(10, Math.min(250, Number(newZoom) || 20));
+  const clamped = Math.max(0, Math.min(120, Number(newZoom) || 0));
   state.zoom = clamped;
   els.zoomSlider.value = String(clamped);
   if (wavesurfer && state.isReady) {
