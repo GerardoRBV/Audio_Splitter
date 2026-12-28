@@ -385,6 +385,31 @@ kbd {
   min-height: 112px;
 }
 
+/* Bring Wavesurfer v7 playhead cursor above regions and keep region labels compact */
+#waveform ::part(cursor) {
+  z-index: 30 !important;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
+}
+
+#waveform ::part(region) {
+  z-index: 4;
+}
+
+#waveform ::part(region-content) {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(11, 15, 23, 0.72);
+  padding: 2px 6px;
+  margin: 4px;
+  border-radius: 4px;
+  max-width: calc(100% - 12px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 #waveform-timeline {
   margin-top: 0.25rem;
 }

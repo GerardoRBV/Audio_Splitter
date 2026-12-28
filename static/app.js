@@ -147,7 +147,8 @@ function initWaveSurfer(options = {}) {
     waveColor: "#334155",
     progressColor: "#38bdf8",
     cursorColor: "#f59e0b",
-    cursorWidth: 2,
+    cursorWidth: 3,
+    dragToSeek: true,
     height: 112,
     barWidth: 2,
     barGap: 1,
@@ -232,7 +233,7 @@ function initWaveSurfer(options = {}) {
     renderTracksTable();
   });
 
-  regionsPlugin.on("region-clicked", (region, e) => {
+  regionsPlugin.on("region-double-clicked", (region, e) => {
     e.stopPropagation();
     region.play();
   });
@@ -281,7 +282,7 @@ function syncRegionsFromState() {
       end: track.end,
       color: REGION_PALETTE[idx % REGION_PALETTE.length],
       content: `${idx + 1}. ${label}`,
-      drag: true,
+      drag: false,
       resize: true,
     });
   });
