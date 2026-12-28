@@ -48,6 +48,8 @@ const els = {
   zoomInBtn: document.getElementById("zoom-in-btn"),
   tracksCount: document.getElementById("tracks-count"),
   albumInput: document.getElementById("album-input"),
+  genreInput: document.getElementById("genre-input"),
+  yearInput: document.getElementById("year-input"),
   outputDirInput: document.getElementById("output-dir-input"),
   chooseFolderBtn: document.getElementById("choose-folder-btn"),
   resetRegionsBtn: document.getElementById("reset-regions-btn"),
@@ -261,6 +263,7 @@ function setTracks(rawTracks) {
       end: Number(t.end ?? state.duration),
       artist: (t.artist || "").trim(),
       title: (t.title || `Track ${String(idx + 1).padStart(2, "0")}`).trim(),
+      genre: (t.genre || "").trim(),
     }));
 
   syncRegionsFromState();
@@ -329,7 +332,7 @@ function renderTracksTable() {
   els.tracksCount.textContent = String(state.tracks.length);
 
   if (state.tracks.length === 0) {
-    els.tracksTbody.innerHTML = `<tr class="empty-row"><td colspan="7">No hay pistas definidas.</td></tr>`;
+    els.tracksTbody.innerHTML = `<tr class="empty-row"><td colspan="8">No hay pistas definidas.</td></tr>`;
     return;
   }
 
@@ -377,6 +380,18 @@ function renderTracksTable() {
     });
     titleTd.appendChild(titleInput);
 
+    const genreTd = document.createElement("td");
+    const genreInput = document.createElement("input");
+    genreInput.type = "text";
+    genreInput.setAttribute("list", "genre-suggestions");
+    genreInput.value = track.genre || "";
+    genreInput.placeholder = els.genreInput.value.trim() || "Hereda global";
+    genreInput.setAttribute("aria-label", `Género pista ${idx + 1}`);
+    genreInput.addEventListener("input", (e) => {
+      track.genre = e.target.value;
+    });
+    genreTd.appendChild(genreInput);
+
     const actionsTd = document.createElement("td");
     const actionWrap = document.createElement("div");
     actionWrap.className = "row-actions";
@@ -412,7 +427,7 @@ function renderTracksTable() {
     actionWrap.append(playBtn, delBtn);
     actionsTd.appendChild(actionWrap);
 
-    tr.append(numTd, startTd, endTd, durTd, artistTd, titleTd, actionsTd);
+    tr.append(numTd, startTd, endTd, durTd, artistTd, titleTd, genreTd, actionsTd);
     els.tracksTbody.appendChild(tr);
   });
 }
@@ -714,12 +729,15 @@ async function handleExport() {
     const payload = {
       filename: state.filename,
       album: els.albumInput.value.trim(),
+      genre: els.genreInput.value.trim(),
+      year: els.yearInput.value.trim(),
       output_dir: outputDir,
       tracks: state.tracks.map((t) => ({
         start: t.start,
         end: t.end,
         artist: t.artist,
         title: t.title,
+        genre: t.genre || "",
       })),
     };
     const res = await fetch("/api/export", {

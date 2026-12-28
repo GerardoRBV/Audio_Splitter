@@ -149,19 +149,19 @@ def build_track_filename(
     title: str = "",
     album: str = "",
 ) -> str:
-    """Build a clean MP3 filename from Artist, Title, and Album metadata."""
+    """Build a clean MP3 filename ordered as Artist - Album - Title."""
     clean_artist = artist.strip()
-    clean_title = title.strip() or f"Track {idx:02d}"
     clean_album = album.strip()
+    clean_title = title.strip() or f"Track {idx:02d}"
 
     parts: list[str] = []
     if clean_artist:
         parts.append(clean_artist)
-    parts.append(clean_title)
     if clean_album:
         existing_lower = " ".join(parts).lower()
         if clean_album.lower() not in existing_lower:
             parts.append(clean_album)
+    parts.append(clean_title)
 
     joined = " - ".join(parts)
     base_name = f"{idx:02d} - {joined}" if total > 1 else joined
@@ -173,6 +173,8 @@ def export_tracks(
     output_dir: Path,
     tracks: list[dict[str, Any]],
     album: str = "",
+    genre: str = "",
+    year: str = "",
 ) -> list[dict[str, Any]]:
     """Export tracks losslessly using FFmpeg `-c copy` and ID3v2.3 metadata."""
     ffmpeg = _require_binary("ffmpeg")
@@ -197,6 +199,8 @@ def export_tracks(
         artist = str(track.get("artist", "") or "").strip()
         title = str(track.get("title", "") or "").strip() or f"Track {idx:02d}"
         track_album = str(track.get("album", "") or album or "").strip()
+        track_genre = str(track.get("genre", "") or genre or "").strip()
+        track_year = str(track.get("year", "") or year or "").strip()
 
         safe_filename = build_track_filename(
             idx=idx,
@@ -232,6 +236,10 @@ def export_tracks(
             cmd.extend(["-metadata", f"artist={artist}"])
         if track_album:
             cmd.extend(["-metadata", f"album={track_album}"])
+        if track_genre:
+            cmd.extend(["-metadata", f"genre={track_genre}"])
+        if track_year:
+            cmd.extend(["-metadata", f"date={track_year}"])
         cmd.append(str(out_path))
 
         proc = subprocess.run(
@@ -258,6 +266,9 @@ def export_tracks(
                 "end": round(end, 3),
                 "artist": artist,
                 "title": title,
+                "album": track_album,
+                "genre": track_genre,
+                "year": track_year,
             }
         )
 

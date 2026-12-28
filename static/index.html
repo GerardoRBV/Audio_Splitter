@@ -164,6 +164,34 @@
             <label for="album-input" class="field-label inline-label">Álbum ID3</label>
             <input id="album-input" type="text" placeholder="Nombre del mix o álbum" />
           </div>
+          <div class="genre-field">
+            <label for="genre-input" class="field-label inline-label">Género ID3</label>
+            <input
+              id="genre-input"
+              type="text"
+              list="genre-suggestions"
+              placeholder="Ej. Corridos"
+              aria-label="Género musical ID3"
+            />
+            <datalist id="genre-suggestions">
+              <option value="Corridos"></option>
+              <option value="Norteño"></option>
+              <option value="Banda"></option>
+              <option value="Regional Mexicano"></option>
+              <option value="Cumbia"></option>
+              <option value="Salsa"></option>
+              <option value="Disco"></option>
+              <option value="Rock en Español"></option>
+              <option value="Pop"></option>
+              <option value="Balada"></option>
+              <option value="Reggaetón"></option>
+              <option value="Electrónica"></option>
+            </datalist>
+          </div>
+          <div class="year-field">
+            <label for="year-input" class="field-label inline-label">Año</label>
+            <input id="year-input" type="text" maxlength="4" placeholder="2024" aria-label="Año ID3" />
+          </div>
           <div class="folder-field">
             <label for="output-dir-input" class="field-label inline-label">Carpeta</label>
             <input
@@ -195,12 +223,13 @@
               <th scope="col">Duración</th>
               <th scope="col">Artista</th>
               <th scope="col">Título</th>
+              <th scope="col">Género</th>
               <th scope="col">Acciones</th>
             </tr>
           </thead>
           <tbody id="tracks-tbody">
             <tr class="empty-row">
-              <td colspan="7">Carga un MP3 para comenzar a definir pistas.</td>
+              <td colspan="8">Carga un MP3 para comenzar a definir pistas.</td>
             </tr>
           </tbody>
         </table>

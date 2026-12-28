@@ -70,11 +70,15 @@ class TrackItem(BaseModel):
     artist: str = ""
     title: str = ""
     album: str = ""
+    genre: str = ""
+    year: str = ""
 
 
 class ExportRequest(BaseModel):
     filename: str = Field(..., min_length=1)
     album: str = ""
+    genre: str = ""
+    year: str = ""
     output_dir: str = ""
     tracks: list[TrackItem] = Field(..., min_length=1)
 
@@ -394,6 +398,8 @@ async def export_audio_endpoint(payload: ExportRequest) -> dict[str, Any]:
             output_dir,
             tracks_dicts,
             payload.album,
+            payload.genre,
+            payload.year,
         )
         return {
             "output_dir": str(output_dir),

@@ -434,6 +434,8 @@ kbd {
 }
 
 .album-field,
+.genre-field,
+.year-field,
 .folder-field {
   display: flex;
   align-items: center;
@@ -441,11 +443,19 @@ kbd {
 }
 
 .album-field input {
-  width: 200px;
+  width: 190px;
+}
+
+.genre-field input {
+  width: 150px;
+}
+
+.year-field input {
+  width: 72px;
 }
 
 .folder-field input {
-  width: 240px;
+  width: 230px;
 }
 
 .export-list {
