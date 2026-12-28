@@ -77,31 +77,30 @@ def get_audio_duration(file_path: Path) -> float:
         raise RuntimeError(f"Invalid duration returned by ffprobe: {raw!r}") from exc
 
 
-def detect_silences(
+def _run_silencedetect_pass(
+    ffmpeg: str,
     file_path: Path,
-    noise_db: float = -35.0,
-    min_duration: float = 1.5,
+    noise_db: float,
+    min_duration: float,
+    start_offset: float | None = None,
+    segment_duration: float | None = None,
 ) -> list[dict[str, float]]:
-    """Detect silence intervals using FFmpeg's silencedetect filter.
-
-    Returns a list of dicts: {"start": float, "end": float, "duration": float, "midpoint": float}.
-    """
-    ffmpeg = _require_binary("ffmpeg")
-    if not file_path.exists():
-        raise FileNotFoundError(f"Audio file not found: {file_path}")
-
-    cmd = [
-        ffmpeg,
-        "-hide_banner",
-        "-nostats",
-        "-i",
-        str(file_path),
-        "-af",
-        f"silencedetect=noise={noise_db}dB:d={min_duration}",
-        "-f",
-        "null",
-        "-",
-    ]
+    """Run a single FFmpeg silencedetect pass (optionally scoped to a time slice)."""
+    cmd = [ffmpeg, "-hide_banner", "-nostats"]
+    if start_offset is not None:
+        cmd.extend(["-ss", f"{start_offset:.3f}"])
+    cmd.extend(["-i", str(file_path)])
+    if segment_duration is not None:
+        cmd.extend(["-t", f"{segment_duration:.3f}"])
+    cmd.extend(
+        [
+            "-af",
+            f"silencedetect=noise={noise_db}dB:d={min_duration}",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
     proc = subprocess.run(
         cmd,
         capture_output=True,
@@ -115,6 +114,7 @@ def detect_silences(
             f"ffmpeg silencedetect error: {proc.stderr.strip() or 'unknown error'}"
         )
 
+    offset = start_offset or 0.0
     silences: list[dict[str, float]] = []
     current_start: float | None = None
 
@@ -128,18 +128,104 @@ def detect_silences(
         if end_match:
             end_val = float(end_match.group(1))
             dur_val = float(end_match.group(2))
-            start_val = current_start if current_start is not None else max(0.0, end_val - dur_val)
+            start_val = (
+                current_start
+                if current_start is not None
+                else max(0.0, end_val - dur_val)
+            )
+            abs_start = offset + start_val
+            abs_end = offset + end_val
             silences.append(
                 {
-                    "start": round(start_val, 3),
-                    "end": round(end_val, 3),
+                    "start": round(abs_start, 3),
+                    "end": round(abs_end, 3),
                     "duration": round(dur_val, 3),
-                    "midpoint": round((start_val + end_val) / 2.0, 3),
+                    "midpoint": round((abs_start + abs_end) / 2.0, 3),
                 }
             )
             current_start = None
 
     return silences
+
+
+def filter_silence_cuts(
+    silences: list[dict[str, float]],
+    total_duration: float,
+    min_track_duration: float = 45.0,
+) -> list[dict[str, float]]:
+    """Filter silence candidates so resulting tracks are at least min_track_duration long.
+
+    When multiple silences occur closer than min_track_duration, keeps the longest silence.
+    """
+    valid = [
+        s
+        for s in sorted(silences, key=lambda x: x["midpoint"])
+        if s["midpoint"] >= min_track_duration
+        and (total_duration - s["midpoint"]) >= min_track_duration
+    ]
+    if not valid:
+        return []
+
+    filtered: list[dict[str, float]] = [valid[0]]
+    for candidate in valid[1:]:
+        prev = filtered[-1]
+        if candidate["midpoint"] - prev["midpoint"] < min_track_duration:
+            if candidate["duration"] > prev["duration"]:
+                filtered[-1] = candidate
+        else:
+            filtered.append(candidate)
+    return filtered
+
+
+def detect_silences(
+    file_path: Path,
+    noise_db: float = -30.0,
+    min_duration: float = 0.8,
+    min_track_duration: float = 45.0,
+    adaptive: bool = True,
+) -> list[dict[str, float]]:
+    """Detect song-boundary silences using FFmpeg silencedetect with optional adaptive pass.
+
+    Returns a list of dicts: {"start": float, "end": float, "duration": float, "midpoint": float}.
+    """
+    ffmpeg = _require_binary("ffmpeg")
+    if not file_path.exists():
+        raise FileNotFoundError(f"Audio file not found: {file_path}")
+
+    total_duration = get_audio_duration(file_path)
+    primary = _run_silencedetect_pass(ffmpeg, file_path, noise_db, min_duration)
+    selected = filter_silence_cuts(primary, total_duration, min_track_duration)
+
+    # Adaptive second pass: if any resulting segment is > 7 min (420s), re-scan that
+    # segment with a slightly higher noise floor and shorter minimum pause to catch
+    # tighter/noisier transitions (e.g., vintage compilations or tape hiss floors).
+    if adaptive and total_duration > 420.0:
+        boundaries = [0.0, *[s["midpoint"] for s in selected], total_duration]
+        extra: list[dict[str, float]] = []
+        relaxed_db = min(-22.0, noise_db + 4.0)
+        relaxed_dur = max(0.45, min_duration * 0.7)
+
+        for seg_start, seg_end in zip(boundaries[:-1], boundaries[1:]):
+            seg_len = seg_end - seg_start
+            if seg_len > 420.0:
+                sub_silences = _run_silencedetect_pass(
+                    ffmpeg,
+                    file_path,
+                    noise_db=relaxed_db,
+                    min_duration=relaxed_dur,
+                    start_offset=seg_start,
+                    segment_duration=seg_len,
+                )
+                extra.extend(sub_silences)
+
+        if extra:
+            selected = filter_silence_cuts(
+                [*selected, *extra],
+                total_duration,
+                min_track_duration,
+            )
+
+    return selected
 
 
 def build_track_filename(
@@ -149,7 +235,7 @@ def build_track_filename(
     title: str = "",
     album: str = "",
 ) -> str:
-    """Build a clean MP3 filename ordered as Artist - Album - Title."""
+    """Build a clean MP3 filename ordered as Artist - Album - Title (no leading number)."""
     clean_artist = artist.strip()
     clean_album = album.strip()
     clean_title = title.strip() or f"Track {idx:02d}"
@@ -164,8 +250,7 @@ def build_track_filename(
     parts.append(clean_title)
 
     joined = " - ".join(parts)
-    base_name = f"{idx:02d} - {joined}" if total > 1 else joined
-    return f"{sanitize_filename(base_name, fallback=f'track_{idx:02d}')}.mp3"
+    return f"{sanitize_filename(joined, fallback=f'track_{idx:02d}')}.mp3"
 
 
 def export_tracks(
@@ -186,6 +271,7 @@ def export_tracks(
     output_dir.mkdir(parents=True, exist_ok=True)
     total = len(tracks)
     exported: list[dict[str, Any]] = []
+    used_names: dict[str, int] = {}
 
     for idx, track in enumerate(tracks, start=1):
         start = float(track["start"])
@@ -209,6 +295,13 @@ def export_tracks(
             title=title,
             album=track_album,
         )
+        key = safe_filename.lower()
+        if key in used_names:
+            used_names[key] += 1
+            stem = safe_filename[:-4]
+            safe_filename = f"{stem} ({used_names[key]}).mp3"
+        else:
+            used_names[key] = 1
         out_path = output_dir / safe_filename
 
         cmd = [

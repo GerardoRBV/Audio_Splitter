@@ -430,6 +430,12 @@ kbd {
   gap: 0.5rem;
 }
 
+.preset-select {
+  width: auto;
+  padding: 0.48rem 0.65rem;
+  font-size: 0.82rem;
+}
+
 .zoom-group input[type="range"] {
   width: 130px;
   accent-color: var(--accent);

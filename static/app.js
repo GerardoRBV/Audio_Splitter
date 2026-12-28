@@ -42,6 +42,7 @@ const els = {
   seekFwdBtn: document.getElementById("seek-fwd-btn"),
   splitPlayheadBtn: document.getElementById("split-playhead-btn"),
   openTimestampsBtn: document.getElementById("open-timestamps-btn"),
+  silencePresetSelect: document.getElementById("silence-preset-select"),
   silenceDetectBtn: document.getElementById("silence-detect-btn"),
   zoomSlider: document.getElementById("zoom-slider"),
   zoomOutBtn: document.getElementById("zoom-out-btn"),
@@ -104,6 +105,7 @@ function setControlsEnabled(enabled) {
     els.seekFwdBtn,
     els.splitPlayheadBtn,
     els.openTimestampsBtn,
+    els.silencePresetSelect,
     els.silenceDetectBtn,
     els.zoomSlider,
     els.zoomOutBtn,
@@ -609,14 +611,20 @@ async function handleSilenceDetect() {
   els.silenceDetectBtn.disabled = true;
   els.silenceDetectBtn.textContent = "Analizando…";
 
+  const presets = {
+    balanced: { noise_db: -30, min_duration: 0.8, min_track_duration: 45, adaptive: true },
+    sensitive: { noise_db: -26, min_duration: 0.55, min_track_duration: 40, adaptive: true },
+    strict: { noise_db: -36, min_duration: 1.4, min_track_duration: 45, adaptive: false },
+  };
+  const cfg = presets[els.silencePresetSelect?.value] || presets.balanced;
+
   try {
     const res = await fetch("/api/silence-detect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         filename: state.filename,
-        noise_db: -35,
-        min_duration: 1.5,
+        ...cfg,
       }),
     });
     const data = await res.json();
@@ -629,7 +637,10 @@ async function handleSilenceDetect() {
       .filter((p) => p > 2 && p < state.duration - 2);
 
     if (points.length === 0) {
-      showAlert("No se detectaron silencios suficientemente largos (> 1.5s a -35dB).", "info");
+      showAlert(
+        `No se detectaron silencios con el perfil actual (${cfg.noise_db}dB / ${cfg.min_duration}s). Prueba el modo "Sensible".`,
+        "info"
+      );
       return;
     }
 

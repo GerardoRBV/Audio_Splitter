@@ -60,8 +60,10 @@ class ParseTimestampsRequest(BaseModel):
 
 class SilenceDetectRequest(BaseModel):
     filename: str = Field(..., min_length=1)
-    noise_db: float = Field(default=-35.0, le=0.0, ge=-90.0)
-    min_duration: float = Field(default=1.5, gt=0.1, le=30.0)
+    noise_db: float = Field(default=-30.0, le=-10.0, ge=-90.0)
+    min_duration: float = Field(default=0.8, gt=0.1, le=30.0)
+    min_track_duration: float = Field(default=45.0, ge=5.0, le=600.0)
+    adaptive: bool = True
 
 
 class TrackItem(BaseModel):
@@ -327,6 +329,8 @@ async def silence_detect_endpoint(payload: SilenceDetectRequest) -> dict[str, An
             file_path,
             payload.noise_db,
             payload.min_duration,
+            payload.min_track_duration,
+            payload.adaptive,
         )
         return {"silences": silences, "count": len(silences)}
     except RuntimeError as exc:

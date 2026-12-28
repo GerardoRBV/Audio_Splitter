@@ -123,6 +123,17 @@
           <button id="open-timestamps-btn" type="button" class="btn btn-secondary" disabled>
             📋 Timestamps
           </button>
+          <select
+            id="silence-preset-select"
+            class="preset-select"
+            disabled
+            aria-label="Sensibilidad de detección de silencios"
+            title="Sensibilidad de detección de silencios"
+          >
+            <option value="balanced" selected>Silencios: Auto (-30dB / 0.8s)</option>
+            <option value="sensitive">Silencios: Sensible (-26dB / 0.55s)</option>
+            <option value="strict">Silencios: Estricto (-36dB / 1.4s)</option>
+          </select>
           <button id="silence-detect-btn" type="button" class="btn btn-secondary" disabled>
             🔇 Detectar silencios
           </button>
