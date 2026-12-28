@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MP3 Splitter — AutoRockola Pipeline (v1.1)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Saltar al contenido principal</a>
+
+  <header class="app-header">
+    <div class="header-brand">
+      <h1>MP3 Splitter <span class="version-badge">v1.1</span></h1>
+      <p class="subtitle">Ingesta y corte sin pérdida (<code>-c copy</code>) para AutoRockola</p>
+    </div>
+    <div class="header-status">
+      <span id="ffmpeg-badge" class="status-pill" role="status" aria-live="polite">
+        Verificando FFmpeg…
+      </span>
+    </div>
+  </header>
+
+  <div id="global-alert" class="alert-banner hidden" role="alert" aria-live="assertive"></div>
+
+  <main id="main-content" class="app-main">
+    <!-- Dual Ingestion Bar + Workspace Selector -->
+    <section class="panel ingestion-panel" aria-labelledby="ingestion-heading">
+      <h2 id="ingestion-heading" class="sr-only">Ingesta de audio</h2>
+      <div class="ingestion-grid">
+        <!-- 1. URL yt-dlp -->
+        <form id="download-form" class="ingest-group" aria-label="Descargar desde URL">
+          <label for="url-input" class="field-label">URL (YouTube / yt-dlp)</label>
+          <div class="input-row">
+            <input
+              id="url-input"
+              name="url"
+              type="url"
+              placeholder="https://www.youtube.com/watch?v=..."
+              autocomplete="off"
+              required
+            />
+            <button id="download-btn" type="submit" class="btn btn-primary">
+              Descargar MP3
+            </button>
+          </div>
+        </form>
+
+        <!-- 2. Local PC Upload -->
+        <div class="ingest-group">
+          <label for="file-upload" class="field-label">Archivo local (.mp3)</label>
+          <div class="input-row">
+            <input
+              id="file-upload"
+              type="file"
+              accept=".mp3,audio/mpeg"
+              class="file-input"
+              aria-label="Subir archivo MP3 desde tu PC"
+            />
+            <button id="upload-trigger-btn" type="button" class="btn btn-secondary">
+              Subir MP3
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Workspace Selector -->
+        <div class="ingest-group">
+          <label for="workspace-select" class="field-label">Workspace</label>
+          <div class="input-row">
+            <select id="workspace-select" aria-label="Seleccionar archivo en workspace">
+              <option value="">— Selecciona un MP3 —</option>
+            </select>
+            <button
+              id="refresh-workspace-btn"
+              type="button"
+              class="btn btn-ghost"
+              aria-label="Actualizar lista del workspace"
+              title="Actualizar lista"
+            >
+              ↻
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Waveform Editor Stage -->
+    <section class="panel waveform-panel" aria-labelledby="waveform-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="waveform-heading">Forma de Onda</h2>
+          <p id="active-file-label" class="muted-text">Ningún archivo cargado</p>
+        </div>
+        <div class="timecode-box" aria-live="off">
+          <span id="current-time">00:00</span>
+          <span class="time-sep">/</span>
+          <span id="total-duration">00:00</span>
+        </div>
+      </div>
+
+      <div id="waveform-wrapper" class="waveform-wrapper">
+        <div id="waveform" aria-label="Visualizador de forma de onda de audio"></div>
+        <div id="waveform-timeline" aria-hidden="true"></div>
+      </div>
+
+      <div class="transport-bar" role="toolbar" aria-label="Controles de reproducción y corte">
+        <div class="toolbar-group">
+          <button id="play-pause-btn" type="button" class="btn btn-primary" disabled aria-label="Reproducir o pausar (Espacio)">
+            ▶ Reproducir
+          </button>
+          <button id="seek-back-btn" type="button" class="btn btn-ghost" disabled aria-label="Retroceder 5 segundos">
+            −5s
+          </button>
+          <button id="seek-fwd-btn" type="button" class="btn btn-ghost" disabled aria-label="Avanzar 5 segundos">
+            +5s
+          </button>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="split-playhead-btn" type="button" class="btn btn-accent" disabled title="Atajo: S o M">
+            ✂ Cortar aquí <kbd>S</kbd>
+          </button>
+          <button id="open-timestamps-btn" type="button" class="btn btn-secondary" disabled>
+            📋 Timestamps
+          </button>
+          <button id="silence-detect-btn" type="button" class="btn btn-secondary" disabled>
+            🔇 Detectar silencios
+          </button>
+        </div>
+
+        <div class="toolbar-group zoom-group">
+          <label for="zoom-slider" class="field-label inline-label">Zoom</label>
+          <button id="zoom-out-btn" type="button" class="btn btn-ghost btn-icon" disabled aria-label="Alejar zoom">−</button>
+          <input
+            id="zoom-slider"
+            type="range"
+            min="10"
+            max="250"
+            step="5"
+            value="20"
+            disabled
+            aria-label="Nivel de zoom de la forma de onda"
+          />
+          <button id="zoom-in-btn" type="button" class="btn btn-ghost btn-icon" disabled aria-label="Acercar zoom">+</button>
+        </div>
+      </div>
+
+      <p class="shortcuts-hint">
+        Atajos: <kbd>Espacio</kbd> Reproducir/Pausar · <kbd>S</kbd> / <kbd>M</kbd> Cortar en cursor ·
+        <kbd>←</kbd> / <kbd>→</kbd> ±5s · <kbd>+</kbd> / <kbd>−</kbd> Zoom
+      </p>
+    </section>
+
+    <!-- Tracklist & Export Panel -->
+    <section class="panel tracks-panel" aria-labelledby="tracks-heading">
+      <div class="panel-header tracks-header">
+        <div>
+          <h2 id="tracks-heading">Pistas a Exportar <span id="tracks-count" class="count-pill">0</span></h2>
+          <p class="muted-text">Edita artista y título o arrastra los bordes en la forma de onda.</p>
+        </div>
+
+        <div class="export-controls">
+          <div class="album-field">
+            <label for="album-input" class="field-label inline-label">Álbum ID3</label>
+            <input id="album-input" type="text" placeholder="Nombre del mix o álbum" />
+          </div>
+          <button id="reset-regions-btn" type="button" class="btn btn-ghost" disabled>
+            Reiniciar cortes
+          </button>
+          <button id="export-btn" type="button" class="btn btn-success" disabled>
+            ⬇ Exportar MP3s (-c copy)
+          </button>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="tracks-table" aria-label="Tabla de pistas detectadas">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Inicio</th>
+              <th scope="col">Fin</th>
+              <th scope="col">Duración</th>
+              <th scope="col">Artista</th>
+              <th scope="col">Título</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tracks-tbody">
+            <tr class="empty-row">
+              <td colspan="7">Carga un MP3 para comenzar a definir pistas.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="export-status" class="status-box hidden" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- Accessible Timestamp Modal -->
+  <dialog id="timestamp-modal" class="modal" aria-labelledby="modal-title">
+    <form id="timestamp-form" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Pegar Timestamps de YouTube</h2>
+        <button id="close-modal-btn" type="button" class="btn btn-ghost btn-icon" aria-label="Cerrar modal">✕</button>
+      </div>
+      <p class="muted-text">
+        Pega una lista con formatos <code>MM:SS</code> o <code>HH:MM:SS</code> y separación <code>Artista - Título</code>. Las líneas basura se ignoran automáticamente.
+      </p>
+      <label for="timestamp-textarea" class="sr-only">Lista de timestamps</label>
+      <textarea
+        id="timestamp-textarea"
+        rows="10"
+        placeholder="00:00 Soda Stereo - De Música Ligera&#10;03:32 Caifanes - Afuera&#10;07:15 Enanitos Verdes - Lamento Boliviano"
+      ></textarea>
+      <div class="modal-actions">
+        <button id="cancel-modal-btn" type="button" class="btn btn-ghost">Cancelar</button>
+        <button id="apply-timestamps-btn" type="submit" class="btn btn-primary">Aplicar cortes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
