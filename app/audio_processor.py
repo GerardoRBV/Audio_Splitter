@@ -368,14 +368,20 @@ def export_tracks(
     return exported
 
 
+PEAKS_CACHE_VERSION = 2
+
+
 def generate_waveform_peaks(
     file_path: Path,
-    num_peaks: int = 2400,
+    peaks_per_second: int = 10,
+    min_peaks: int = 2400,
+    max_peaks: int = 120000,
     sample_rate: int = 2000,
 ) -> dict[str, Any]:
-    """Compute normalized waveform peaks using FFmpeg without loading full audio in browser RAM.
+    """Compute high-resolution normalized waveform peaks using FFmpeg.
 
-    Caches result in `<stem>.peaks.json` keyed by file size and mtime.
+    Scales peak density with audio duration (~10 peaks/sec) so zoomed-in waveforms
+    stay dense and detailed even on 2-hour mixes. Caches in `<stem>.peaks.json`.
     """
     if not file_path.exists():
         raise FileNotFoundError(f"Audio file not found: {file_path}")
@@ -386,7 +392,8 @@ def generate_waveform_peaks(
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             if (
-                cached.get("size") == stat.st_size
+                cached.get("v") == PEAKS_CACHE_VERSION
+                and cached.get("size") == stat.st_size
                 and cached.get("mtime") == stat.st_mtime
                 and isinstance(cached.get("peaks"), list)
                 and cached.get("duration")
@@ -401,7 +408,9 @@ def generate_waveform_peaks(
     ffmpeg = _require_binary("ffmpeg")
     duration = get_audio_duration(file_path)
     total_samples = max(1, int(math.ceil(duration * sample_rate)))
-    bucket_count = max(100, min(num_peaks, total_samples))
+    target_peaks = int(math.ceil(duration * peaks_per_second))
+    bucket_count = max(min_peaks, min(max_peaks, target_peaks))
+    bucket_count = min(bucket_count, total_samples)
     samples_per_bucket = total_samples / bucket_count
 
     cmd = [
@@ -462,9 +471,10 @@ def generate_waveform_peaks(
         raise RuntimeError(f"ffmpeg peak extraction failed: {err_out or 'unknown error'}")
 
     max_amp = max(buckets) or 1
-    peaks = [round(v / max_amp, 3) for v in buckets]
+    peaks = [round(v / max_amp, 2) for v in buckets]
 
     payload = {
+        "v": PEAKS_CACHE_VERSION,
         "size": stat.st_size,
         "mtime": stat.st_mtime,
         "duration": round(duration, 3),

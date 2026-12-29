@@ -382,17 +382,29 @@ kbd {
 }
 
 #waveform {
-  min-height: 112px;
+  min-height: 136px;
+  cursor: pointer;
 }
 
-/* Bring Wavesurfer v7 playhead cursor above regions and keep region labels compact */
+/* Bring Wavesurfer v7 playhead cursor above regions and let pointer drag-to-seek pass through region bodies */
 #waveform ::part(cursor) {
   z-index: 30 !important;
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
+  pointer-events: none;
 }
 
 #waveform ::part(region) {
   z-index: 4;
+  pointer-events: none !important;
+}
+
+#waveform ::part(region-handle),
+#waveform ::part(region-handle-left),
+#waveform ::part(region-handle-right) {
+  pointer-events: auto !important;
+  cursor: ew-resize !important;
+  width: 6px !important;
+  background: rgba(248, 250, 252, 0.45);
 }
 
 #waveform ::part(region-content) {
