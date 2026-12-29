@@ -272,6 +272,8 @@ function setTracks(rawTracks) {
       artist: (t.artist || "").trim(),
       title: (t.title || `Track ${String(idx + 1).padStart(2, "0")}`).trim(),
       genre: (t.genre || "").trim(),
+      identifyStatus: t.identifyStatus || "idle",
+      identifyNote: t.identifyNote || "",
     }));
 
   syncRegionsFromState();
@@ -340,13 +342,16 @@ function renderTracksTable() {
   els.tracksCount.textContent = String(state.tracks.length);
 
   if (state.tracks.length === 0) {
-    els.tracksTbody.innerHTML = `<tr class="empty-row"><td colspan="8">No hay pistas definidas.</td></tr>`;
+    els.tracksTbody.innerHTML = `<tr class="empty-row"><td colspan="9">No hay pistas definidas.</td></tr>`;
     return;
   }
 
   els.tracksTbody.innerHTML = "";
   state.tracks.forEach((track, idx) => {
     const tr = document.createElement("tr");
+    if (track.identifyStatus === "identifying") {
+      tr.className = "row-identifying";
+    }
 
     const numTd = document.createElement("td");
     numTd.className = "mono";
@@ -428,21 +433,26 @@ function renderTracksTable() {
     idBtn.setAttribute("aria-label", `Identificar pista ${idx + 1}`);
     idBtn.addEventListener("click", async () => {
       if (!state.filename) return;
-      idBtn.disabled = true;
-      idBtn.textContent = "…";
+      track.identifyStatus = "identifying";
+      track.identifyNote = "";
+      renderTracksTable();
       try {
         const matched = await identifyOneTrack(track, idx);
+        track.identifyStatus = matched ? "matched" : "unmatched";
+        track.identifyNote = matched
+          ? `Identificada: ${track.artist} - ${track.title}`
+          : "Sin coincidencia en Shazam";
+        renderTracksTable();
         if (matched) {
-          renderTracksTable();
           showAlert(`Pista ${idx + 1} identificada: ${track.artist} - ${track.title}`, "info");
         } else {
           showAlert(`No se encontró coincidencia para la pista ${idx + 1}.`, "info");
         }
       } catch (err) {
+        track.identifyStatus = "error";
+        track.identifyNote = err.message;
+        renderTracksTable();
         showAlert(err.message);
-      } finally {
-        idBtn.disabled = false;
-        idBtn.textContent = "🔍";
       }
     });
 
@@ -461,7 +471,34 @@ function renderTracksTable() {
     actionWrap.append(playBtn, idBtn, delBtn);
     actionsTd.appendChild(actionWrap);
 
-    tr.append(numTd, startTd, endTd, durTd, artistTd, titleTd, genreTd, actionsTd);
+    const statusTd = document.createElement("td");
+    statusTd.className = "col-status";
+    const badge = document.createElement("span");
+    const status = track.identifyStatus || "idle";
+    badge.className = `id-badge ${status}`;
+    if (status === "identifying") {
+      badge.title = "Identificando…";
+      badge.setAttribute("aria-label", `Pista ${idx + 1} identificando`);
+    } else if (status === "matched") {
+      badge.textContent = "✓";
+      badge.title = track.identifyNote || "Identificada";
+      badge.setAttribute("aria-label", `Pista ${idx + 1} identificada`);
+    } else if (status === "unmatched") {
+      badge.textContent = "?";
+      badge.title = track.identifyNote || "Sin coincidencia en Shazam";
+      badge.setAttribute("aria-label", `Pista ${idx + 1} sin coincidencia`);
+    } else if (status === "error") {
+      badge.textContent = "!";
+      badge.title = track.identifyNote || "Error al identificar";
+      badge.setAttribute("aria-label", `Error al identificar pista ${idx + 1}`);
+    } else {
+      badge.textContent = "—";
+      badge.title = "Pendiente";
+      badge.setAttribute("aria-label", `Pista ${idx + 1} pendiente`);
+    }
+    statusTd.appendChild(badge);
+
+    tr.append(numTd, startTd, endTd, durTd, artistTd, titleTd, genreTd, actionsTd, statusTd);
     els.tracksTbody.appendChild(tr);
   });
 }
@@ -746,17 +783,28 @@ async function handleIdentifyAllTracks() {
   try {
     for (let i = 0; i < total; i += 1) {
       if (identifyCancelRequested) break;
+      const track = state.tracks[i];
+      track.identifyStatus = "identifying";
+      track.identifyNote = "";
       els.identifyTracksBtn.textContent = `⏹ Identificando ${i + 1}/${total}…`;
+      renderTracksTable();
       try {
-        const matched = await identifyOneTrack(state.tracks[i], i);
+        const matched = await identifyOneTrack(track, i);
         if (matched) {
           matchedCount += 1;
-          renderTracksTable();
+          track.identifyStatus = "matched";
+          track.identifyNote = `Identificada: ${track.artist} - ${track.title}`;
+        } else {
+          track.identifyStatus = "unmatched";
+          track.identifyNote = "Sin coincidencia en Shazam";
         }
       } catch (err) {
         errorCount += 1;
+        track.identifyStatus = "error";
+        track.identifyNote = err.message;
         showAlert(`Pista ${i + 1}: ${err.message}`);
       }
+      renderTracksTable();
       if (i < total - 1 && !identifyCancelRequested) {
         await new Promise((resolve) => setTimeout(resolve, 750));
       }
