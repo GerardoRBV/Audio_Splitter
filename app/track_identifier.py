@@ -41,12 +41,12 @@ def compute_sample_offsets(
     return windows
 
 
-def extract_sample_wav_bytes(
+def extract_sample_mp3_bytes(
     source_path: Path,
     offset: float,
     duration: float,
 ) -> bytes:
-    """Extract a short mono 16kHz WAV clip in memory using FFmpeg."""
+    """Extract a short MP3 clip in memory using FFmpeg stream copy (no seekable header needed)."""
     ffmpeg = _require_binary("ffmpeg")
     if not source_path.exists():
         raise FileNotFoundError(f"Audio file not found: {source_path}")
@@ -63,12 +63,10 @@ def extract_sample_wav_bytes(
         "-t",
         f"{duration:.3f}",
         "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
+        "-c:a",
+        "copy",
         "-f",
-        "wav",
+        "mp3",
         "pipe:1",
     ]
     proc = subprocess.run(cmd, capture_output=True, check=False)
@@ -126,29 +124,38 @@ def parse_shazam_response(raw: dict[str, Any] | None) -> dict[str, str] | None:
     }
 
 
+_shazam_instance: Any = None
+
+
+def _get_shazam() -> Any:
+    global _shazam_instance
+    if _shazam_instance is None:
+        try:
+            from shazamio import Shazam
+        except ImportError as exc:
+            raise RuntimeError(
+                "La librería 'shazamio' no está instalada. Ejecuta: pip install shazamio"
+            ) from exc
+        _shazam_instance = Shazam()
+    return _shazam_instance
+
+
 async def identify_track_segment(
     source_path: Path,
     start: float,
     end: float,
 ) -> dict[str, Any]:
     """Identify a single audio segment using Shazam (shazamio)."""
-    try:
-        from shazamio import Shazam
-    except ImportError as exc:
-        raise RuntimeError(
-            "La librería 'shazamio' no está instalada. Ejecuta: pip install shazamio"
-        ) from exc
-
+    shazam = _get_shazam()
     windows = compute_sample_offsets(start, end)
     if not windows:
         return {"matched": False}
 
-    shazam = Shazam()
     for offset, clip_dur in windows:
-        wav_bytes = await asyncio.to_thread(
-            extract_sample_wav_bytes, source_path, offset, clip_dur
+        mp3_bytes = await asyncio.to_thread(
+            extract_sample_mp3_bytes, source_path, offset, clip_dur
         )
-        raw = await shazam.recognize(wav_bytes)
+        raw = await shazam.recognize(mp3_bytes)
         parsed = parse_shazam_response(raw)
         if parsed:
             return {"matched": True, **parsed}

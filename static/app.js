@@ -741,6 +741,7 @@ async function handleIdentifyAllTracks() {
 
   const total = state.tracks.length;
   let matchedCount = 0;
+  let errorCount = 0;
 
   try {
     for (let i = 0; i < total; i += 1) {
@@ -753,22 +754,23 @@ async function handleIdentifyAllTracks() {
           renderTracksTable();
         }
       } catch (err) {
+        errorCount += 1;
         showAlert(`Pista ${i + 1}: ${err.message}`);
-        break;
       }
       if (i < total - 1 && !identifyCancelRequested) {
         await new Promise((resolve) => setTimeout(resolve, 750));
       }
     }
 
+    const errSuffix = errorCount > 0 ? ` (${errorCount} con error)` : "";
     if (identifyCancelRequested) {
       showAlert(
-        `Identificación detenida: ${matchedCount} de ${total} pistas identificadas.`,
+        `Identificación detenida: ${matchedCount} de ${total} pistas identificadas${errSuffix}.`,
         "info"
       );
     } else {
       showAlert(
-        `Identificación completada: ${matchedCount} de ${total} pistas reconocidas.`,
+        `Identificación completada: ${matchedCount} de ${total} pistas reconocidas${errSuffix}.`,
         "info"
       );
     }
