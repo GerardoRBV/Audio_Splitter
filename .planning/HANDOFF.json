@@ -1,0 +1,104 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-28T20:21:04-07:00",
+  "phase": "02",
+  "phase_name": "sovereign-stack",
+  "phase_dir": "02-sovereign-stack",
+  "plan": 1,
+  "task": 0,
+  "total_tasks": 4,
+  "status": "paused",
+  "completed_tasks": [
+    {
+      "id": 1,
+      "name": "Scaffold project, GitHub repo GerardoRBV/Audio_Splitter, and branch feat/mvp-mp3-splitter",
+      "status": "done",
+      "commit": "8060c96"
+    },
+    {
+      "id": 2,
+      "name": "Implement YouTube timestamp parser + pytest suite",
+      "status": "done",
+      "commit": "422bbbf"
+    },
+    {
+      "id": 3,
+      "name": "Implement FFmpeg audio processor, adaptive silence detection, 10 peaks/sec high-res peaks, and lossless -c copy export with Artist - Album - Title filenames and ID3v2.3 Genre/Year tags",
+      "status": "done",
+      "commit": "4b9c0e4"
+    },
+    {
+      "id": 4,
+      "name": "Implement single-pass yt-dlp downloader with HTTP 403 fallback retries and chapter/description extraction",
+      "status": "done",
+      "commit": "cc8e796"
+    },
+    {
+      "id": 5,
+      "name": "Build FastAPI backend (upload, download, workspace, HTTP Range streaming, native folder picker, Shazam track identification)",
+      "status": "done",
+      "commit": "1c6fdd3"
+    },
+    {
+      "id": 6,
+      "name": "Build accessible dark-mode Wavesurfer.js v7 frontend with playhead scrubbing through regions, high-res zoom, and per-row Shazam status column",
+      "status": "done",
+      "commit": "d031f69"
+    }
+  ],
+  "remaining_tasks": [
+    {
+      "id": 1,
+      "name": "Confirm Sovereign Stack deployment & exclusive-access architecture (Reverse Proxy/Tailscale vs optional AUDIO_SPLITTER_TOKEN)",
+      "status": "not_started"
+    },
+    {
+      "id": 2,
+      "name": "Add Dockerfile + docker-compose.yml with Python, FFmpeg, yt-dlp, shazamio and persistent volumes (workspace, exports)",
+      "status": "not_started"
+    },
+    {
+      "id": 3,
+      "name": "Add ZIP export download endpoint + UI button for remote/mobile clients",
+      "status": "not_started"
+    },
+    {
+      "id": 4,
+      "name": "Add optional exclusive-access token middleware (AUDIO_SPLITTER_TOKEN) and merge feat/mvp-mp3-splitter into main",
+      "status": "not_started"
+    }
+  ],
+  "blockers": [],
+  "human_actions_pending": [
+    {
+      "action": "Confirm preferred Sovereign Stack auth setup (Reverse Proxy/SSO/Tailscale only, or also internal AUDIO_SPLITTER_TOKEN)",
+      "context": "User asked about deploying Audio_Splitter to their Sovereign Stack with exclusive permission right before pausing.",
+      "blocking": false
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "Stream long MP3s using HTML5 <audio> + server-side FFmpeg peaks at 10 peaks/sec (cached in .peaks.json v2)",
+      "rationale": "Avoids Chromium AudioContext.decodeAudioData() RAM limit on 100+ min mixes and keeps zoomed waveforms dense.",
+      "phase": "01"
+    },
+    {
+      "decision": "Set pointer-events: none on Wavesurfer region bodies while keeping pointer-events: auto on resize handles",
+      "rationale": "Allows grabbing and scrubbing the yellow playhead directly anywhere on the waveform while preserving edge resize.",
+      "phase": "01"
+    },
+    {
+      "decision": "Order exported filenames as Artist - Album - Title.mp3 with no leading track number",
+      "rationale": "Requested by user for AutoRockola library organization; track number remains in ID3v2.3 metadata alongside Genre and Year.",
+      "phase": "01"
+    },
+    {
+      "decision": "Use shazamio with lossless 12s MP3 clip bytes (ffmpeg -c:a copy -f mp3 pipe:1) and sequential per-track API calls",
+      "rationale": "Avoids Symphonia WAV non-seekable pipe EOF error, gives live per-row progress icons in UI, and prevents timeouts.",
+      "phase": "01"
+    }
+  ],
+  "uncommitted_files": [],
+  "next_action": "Ask user which Sovereign Stack options to implement (Dockerfile + docker-compose.yml, Descargar ZIP button, optional AUDIO_SPLITTER_TOKEN auth, and merging feat/mvp-mp3-splitter to main).",
+  "context_notes": "MVP v1.1 + all user refinements are complete, tested (14/14 pytest passing), verified live on real 60-104 min mixes, and pushed to origin/feat/mvp-mp3-splitter at https://github.com/GerardoRBV/Audio_Splitter."
+}
