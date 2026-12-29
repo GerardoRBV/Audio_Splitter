@@ -44,6 +44,7 @@ const els = {
   openTimestampsBtn: document.getElementById("open-timestamps-btn"),
   silencePresetSelect: document.getElementById("silence-preset-select"),
   silenceDetectBtn: document.getElementById("silence-detect-btn"),
+  identifyTracksBtn: document.getElementById("identify-tracks-btn"),
   zoomSlider: document.getElementById("zoom-slider"),
   zoomOutBtn: document.getElementById("zoom-out-btn"),
   zoomInBtn: document.getElementById("zoom-in-btn"),
@@ -68,6 +69,8 @@ let wavesurfer = null;
 let regionsPlugin = null;
 let audioElement = null;
 let trackSeq = 1;
+let identifyCancelRequested = false;
+let isIdentifying = false;
 
 // ---------------------------------------------------------------------------
 // Formatting & Alerts
@@ -107,6 +110,7 @@ function setControlsEnabled(enabled) {
     els.openTimestampsBtn,
     els.silencePresetSelect,
     els.silenceDetectBtn,
+    els.identifyTracksBtn,
     els.zoomSlider,
     els.zoomOutBtn,
     els.zoomInBtn,
@@ -416,6 +420,32 @@ function renderTracksTable() {
       }
     });
 
+    const idBtn = document.createElement("button");
+    idBtn.type = "button";
+    idBtn.className = "btn btn-ghost btn-sm";
+    idBtn.textContent = "🔍";
+    idBtn.title = "Identificar esta pista con Shazam";
+    idBtn.setAttribute("aria-label", `Identificar pista ${idx + 1}`);
+    idBtn.addEventListener("click", async () => {
+      if (!state.filename) return;
+      idBtn.disabled = true;
+      idBtn.textContent = "…";
+      try {
+        const matched = await identifyOneTrack(track, idx);
+        if (matched) {
+          renderTracksTable();
+          showAlert(`Pista ${idx + 1} identificada: ${track.artist} - ${track.title}`, "info");
+        } else {
+          showAlert(`No se encontró coincidencia para la pista ${idx + 1}.`, "info");
+        }
+      } catch (err) {
+        showAlert(err.message);
+      } finally {
+        idBtn.disabled = false;
+        idBtn.textContent = "🔍";
+      }
+    });
+
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn btn-danger-ghost";
@@ -428,7 +458,7 @@ function renderTracksTable() {
       renderTracksTable();
     });
 
-    actionWrap.append(playBtn, delBtn);
+    actionWrap.append(playBtn, idBtn, delBtn);
     actionsTd.appendChild(actionWrap);
 
     tr.append(numTd, startTd, endTd, durTd, artistTd, titleTd, genreTd, actionsTd);
@@ -665,6 +695,90 @@ async function handleSilenceDetect() {
   }
 }
 
+async function identifyOneTrack(track, idx) {
+  const res = await fetch("/api/identify-track", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      filename: state.filename,
+      start: track.start,
+      end: track.end,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.detail || "Error al identificar la pista.");
+  }
+  if (!data.matched) {
+    return false;
+  }
+
+  if (data.artist) track.artist = data.artist;
+  if (data.title) track.title = data.title;
+  if (data.genre && !track.genre) track.genre = data.genre;
+  if (data.year && !els.yearInput.value.trim()) {
+    els.yearInput.value = data.year;
+  }
+  if (data.genre && !els.genreInput.value.trim()) {
+    els.genreInput.value = data.genre;
+  }
+  updateRegionLabel(track, idx);
+  return true;
+}
+
+async function handleIdentifyAllTracks() {
+  if (!state.filename || state.tracks.length === 0) return;
+
+  if (isIdentifying) {
+    identifyCancelRequested = true;
+    els.identifyTracksBtn.textContent = "Deteniendo…";
+    return;
+  }
+
+  clearAlert();
+  isIdentifying = true;
+  identifyCancelRequested = false;
+
+  const total = state.tracks.length;
+  let matchedCount = 0;
+
+  try {
+    for (let i = 0; i < total; i += 1) {
+      if (identifyCancelRequested) break;
+      els.identifyTracksBtn.textContent = `⏹ Identificando ${i + 1}/${total}…`;
+      try {
+        const matched = await identifyOneTrack(state.tracks[i], i);
+        if (matched) {
+          matchedCount += 1;
+          renderTracksTable();
+        }
+      } catch (err) {
+        showAlert(`Pista ${i + 1}: ${err.message}`);
+        break;
+      }
+      if (i < total - 1 && !identifyCancelRequested) {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
+    }
+
+    if (identifyCancelRequested) {
+      showAlert(
+        `Identificación detenida: ${matchedCount} de ${total} pistas identificadas.`,
+        "info"
+      );
+    } else {
+      showAlert(
+        `Identificación completada: ${matchedCount} de ${total} pistas reconocidas.`,
+        "info"
+      );
+    }
+  } finally {
+    isIdentifying = false;
+    identifyCancelRequested = false;
+    els.identifyTracksBtn.textContent = "🎵 Identificar pistas";
+  }
+}
+
 async function handleApplyTimestamps(e) {
   e.preventDefault();
   const text = els.timestampTextarea.value.trim();
@@ -864,6 +978,7 @@ els.seekFwdBtn.addEventListener("click", () => {
 
 els.splitPlayheadBtn.addEventListener("click", splitAtPlayhead);
 els.silenceDetectBtn.addEventListener("click", handleSilenceDetect);
+els.identifyTracksBtn.addEventListener("click", handleIdentifyAllTracks);
 els.chooseFolderBtn.addEventListener("click", handleChooseFolder);
 els.outputDirInput.addEventListener("change", () => {
   const val = els.outputDirInput.value.trim();

@@ -23,6 +23,7 @@ from app.audio_processor import (
 )
 from app.downloader import download_audio
 from app.timestamp_parser import parse_timestamps
+from app.track_identifier import identify_track_segment
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WORKSPACE_DIR = BASE_DIR / "workspace"
@@ -87,6 +88,12 @@ class ExportRequest(BaseModel):
 
 class ChooseFolderRequest(BaseModel):
     initial_dir: str = ""
+
+
+class IdentifyTrackRequest(BaseModel):
+    filename: str = Field(..., min_length=1)
+    start: float = Field(..., ge=0)
+    end: float = Field(..., gt=0)
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +325,22 @@ async def get_audio_peaks(filename: str) -> dict[str, Any]:
 async def parse_timestamps_endpoint(payload: ParseTimestampsRequest) -> dict[str, Any]:
     tracks = parse_timestamps(payload.text, total_duration=payload.total_duration)
     return {"tracks": tracks, "count": len(tracks)}
+
+
+@app.post("/api/identify-track")
+async def identify_track_endpoint(payload: IdentifyTrackRequest) -> dict[str, Any]:
+    file_path = _resolve_workspace_file(payload.filename)
+    if payload.end <= payload.start:
+        raise HTTPException(status_code=400, detail="Rango de pista inválido.")
+    try:
+        return await identify_track_segment(file_path, payload.start, payload.end)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Error al identificar la pista: {exc}",
+        ) from exc
 
 
 @app.post("/api/silence-detect")
